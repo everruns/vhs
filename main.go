@@ -314,13 +314,18 @@ func ensureDependencies() error {
 	if ffmpegErr != nil {
 		return fmt.Errorf("ffmpeg is not installed. Install it from: http://ffmpeg.org")
 	}
-	_, ttydErr := exec.LookPath("ttyd")
-	if ttydErr != nil {
-		return fmt.Errorf("ttyd is not installed. Install it from: https://github.com/tsl0922/ttyd")
-	}
 	_, shellErr := exec.LookPath(defaultShell)
 	if shellErr != nil {
 		return fmt.Errorf("%v is not installed", defaultShell)
+	}
+
+	return nil
+}
+
+func ensureTtyd() error {
+	_, ttydErr := exec.LookPath("ttyd")
+	if ttydErr != nil {
+		return fmt.Errorf("ttyd is not installed. Install it from: https://github.com/tsl0922/ttyd")
 	}
 
 	ttydVersion := getVersion("ttyd")

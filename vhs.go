@@ -31,12 +31,14 @@ type VHS struct {
 	started      bool
 	recording    bool
 	tty          *exec.Cmd
+	ghostty      ghosttyTerminal
 	totalFrames  int
 	close        func() error
 }
 
 // Options is the set of options for the setup.
 type Options struct {
+	Renderer      Renderer
 	Shell         Shell
 	FontFamily    string
 	FontSize      int
@@ -62,6 +64,16 @@ const (
 	fontsSeparator       = ","
 	defaultCursorBlink   = true
 	defaultWaitTimeout   = 15 * time.Second
+	settingRenderer      = "Renderer"
+	settingShell         = "Shell"
+)
+
+// Renderer selects the terminal emulator and frame renderer.
+type Renderer string
+
+const (
+	RendererXterm   Renderer = "Xterm"
+	RendererGhostty Renderer = "Ghostty"
 )
 
 var defaultWaitPattern = regexp.MustCompile(">$")
@@ -95,6 +107,7 @@ func DefaultVHSOptions() Options {
 	screenshot := NewScreenshotOptions(video.Input, style)
 
 	return Options{
+		Renderer:      RendererXterm,
 		FontFamily:    defaultFontFamily,
 		FontSize:      defaultFontSize,
 		LetterSpacing: defaultLetterSpacing,
@@ -130,6 +143,21 @@ func (vhs *VHS) Start() error {
 		return fmt.Errorf("vhs is already started")
 	}
 
+	if vhs.Options.Renderer == RendererGhostty {
+		terminal, err := newGhosttyTerminal(vhs.Options.Shell)
+		if err != nil {
+			return err
+		}
+		vhs.ghostty = terminal
+		vhs.close = terminal.Close
+		vhs.started = true
+		return nil
+	}
+
+	if err := ensureTtyd(); err != nil {
+		return err
+	}
+
 	port := randomPort()
 	vhs.tty = buildTtyCmd(port, vhs.Options.Shell)
 	if err := vhs.tty.Start(); err != nil {
@@ -158,6 +186,16 @@ func (vhs *VHS) Start() error {
 // Setup sets up the VHS instance and performs the necessary actions to reflect
 // the options that are default and set by the user.
 func (vhs *VHS) Setup() {
+	if vhs.Options.Renderer == RendererGhostty {
+		if err := vhs.ghostty.Setup(vhs.Options); err != nil {
+			vhs.Errors = append(vhs.Errors, err)
+			return
+		}
+		_ = os.RemoveAll(vhs.Options.Video.Input)
+		_ = os.MkdirAll(vhs.Options.Video.Input, 0o750)
+		return
+	}
+
 	// Set Viewport to the correct size, accounting for the padding that will be
 	// added during the render.
 	padding := vhs.Options.Video.Style.Padding
@@ -204,6 +242,9 @@ func (vhs *VHS) terminate() error {
 	time.Sleep(cleanupWaitTime)
 
 	// Tear down the processes we started.
+	if vhs.Options.Renderer == RendererGhostty {
+		return vhs.ghostty.Terminate()
+	}
 	vhs.browser.MustClose()
 	return vhs.tty.Process.Kill()
 }
@@ -347,12 +388,17 @@ func (vhs *VHS) Record(ctx context.Context) <-chan error {
 				if !vhs.recording {
 					continue
 				}
-				if vhs.Page == nil {
-					continue
+				var cursor, text []byte
+				var cursorErr, textErr error
+				if vhs.Options.Renderer == RendererGhostty {
+					text, cursor, textErr = vhs.ghostty.Capture()
+				} else {
+					if vhs.Page == nil {
+						continue
+					}
+					cursor, cursorErr = vhs.CursorCanvas.CanvasToImage("image/png", quality)
+					text, textErr = vhs.TextCanvas.CanvasToImage("image/png", quality)
 				}
-
-				cursor, cursorErr := vhs.CursorCanvas.CanvasToImage("image/png", quality)
-				text, textErr := vhs.TextCanvas.CanvasToImage("image/png", quality)
 				if textErr != nil || cursorErr != nil {
 					ch <- fmt.Errorf("error: %v, %v", textErr, cursorErr)
 					continue

@@ -1,0 +1,55 @@
+name: ghostty
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - macos-15
+          - ubuntu-24.04
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.15.2
+
+      - name: Install pkg-config
+        if: runner.os == 'macOS'
+        run: brew install pkgconf
+
+      - name: Install pkg-config
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install --yes pkg-config
+
+      - uses: actions/cache@v4
+        with:
+          path: .cache/libghostty-vt
+          key: ${{ runner.os }}-libghostty-vt-6d089a544db53f3457374c2c406bccee80722cdf
+
+      - name: Build libghostty-vt
+        run: echo "PKG_CONFIG_PATH=$(scripts/build-libghostty-vt.sh)" >> "${GITHUB_ENV}"
+
+      - name: Test
+        run: go test -tags ghostty ./...
+
+      - name: Race test
+        run: go test -race -tags ghostty ./...
+
+      - name: Vet
+        run: go vet -tags ghostty ./...
+
+      - name: Build
+        run: go build -tags ghostty .

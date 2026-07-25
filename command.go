@@ -37,6 +37,12 @@ func Execute(c parser.Command, v *VHS) error {
 // instance of vhs.
 type CommandFunc func(c parser.Command, v *VHS) error
 
+const (
+	keyNameBackspace = "Backspace"
+	keyNameEnter     = "Enter"
+	keyNameSpace     = "Space"
+)
+
 // CommandFuncs maps command types to their executable functions.
 var CommandFuncs = map[parser.CommandType]CommandFunc{
 	token.BACKSPACE:   ExecuteKey(input.Backspace),
@@ -94,7 +100,11 @@ func ExecuteKey(k input.Key) CommandFunc {
 			repeat = 1
 		}
 		for i := 0; i < repeat; i++ {
-			err = v.Page.Keyboard.Type(k)
+			if v.Options.Renderer == RendererGhostty {
+				err = v.ghostty.TypeKey(k, 0)
+			} else {
+				err = v.Page.Keyboard.Type(k)
+			}
 			if err != nil {
 				return fmt.Errorf("failed to type key %c: %w", k, err)
 			}
@@ -132,7 +142,11 @@ func ExecuteScroll(direction int) CommandFunc {
 		for i := 0; i < repeat; i++ {
 			// ScrollUp/ScrollDown are viewport operations implemented directly via
 			// xterm's scroll API.
-			_, err = v.Page.Eval(fmt.Sprintf("() => term.scrollLines(%d)", direction))
+			if v.Options.Renderer == RendererGhostty {
+				err = v.ghostty.Scroll(direction)
+			} else {
+				_, err = v.Page.Eval(fmt.Sprintf("() => term.scrollLines(%d)", direction))
+			}
 			if err != nil {
 				return fmt.Errorf("failed to scroll viewport: %w", err)
 			}
@@ -211,6 +225,27 @@ func ExecuteWait(c parser.Command, v *VHS) error {
 // ExecuteCtrl is a CommandFunc that presses the argument keys and/or modifiers
 // with the ctrl key held down on the running instance of vhs.
 func ExecuteCtrl(c parser.Command, v *VHS) error {
+	if v.Options.Renderer == RendererGhostty {
+		mods := ghosttyModCtrl
+		keys := strings.Split(c.Args, " ")
+		for _, key := range keys[:len(keys)-1] {
+			switch key {
+			case "Shift":
+				mods |= ghosttyModShift
+			case "Alt":
+				mods |= ghosttyModAlt
+			}
+		}
+		key, ok := commandInputKey(keys[len(keys)-1])
+		if !ok {
+			return fmt.Errorf("unknown key %q", keys[len(keys)-1])
+		}
+		if err := v.ghostty.TypeKey(key, mods); err != nil {
+			return fmt.Errorf("failed to type Ctrl+%s: %w", c.Args, err)
+		}
+		return nil
+	}
+
 	// Create key combination by holding ControlLeft
 	action := v.Page.KeyActions().Press(input.ControlLeft)
 	keys := strings.Split(c.Args, " ")
@@ -223,11 +258,11 @@ func ExecuteCtrl(c parser.Command, v *VHS) error {
 			inputKey = &input.ShiftLeft
 		case "Alt":
 			inputKey = &input.AltLeft
-		case "Enter":
+		case keyNameEnter:
 			inputKey = &input.Enter
-		case "Space":
+		case keyNameSpace:
 			inputKey = &input.Space
-		case "Backspace":
+		case keyNameBackspace:
 			inputKey = &input.Backspace
 		case "Left":
 			inputKey = &input.ArrowLeft
@@ -266,6 +301,19 @@ func ExecuteCtrl(c parser.Command, v *VHS) error {
 // ExecuteAlt is a CommandFunc that presses the argument key with the alt key
 // held down on the running instance of vhs.
 func ExecuteAlt(c parser.Command, v *VHS) error {
+	if v.Options.Renderer == RendererGhostty {
+		keys, err := commandInputKeys(c.Args)
+		if err != nil {
+			return err
+		}
+		for _, key := range keys {
+			if err := v.ghostty.TypeKey(key, ghosttyModAlt); err != nil {
+				return fmt.Errorf("failed to type Alt+%s: %w", c.Args, err)
+			}
+		}
+		return nil
+	}
+
 	err := v.Page.Keyboard.Press(input.AltLeft)
 	if err != nil {
 		return fmt.Errorf("failed to press Alt key: %w", err)
@@ -305,6 +353,19 @@ func ExecuteAlt(c parser.Command, v *VHS) error {
 // ExecuteShift is a CommandFunc that presses the argument key with the shift
 // key held down on the running instance of vhs.
 func ExecuteShift(c parser.Command, v *VHS) error {
+	if v.Options.Renderer == RendererGhostty {
+		keys, err := commandInputKeys(c.Args)
+		if err != nil {
+			return err
+		}
+		for _, key := range keys {
+			if err := v.ghostty.TypeKey(key, ghosttyModShift); err != nil {
+				return fmt.Errorf("failed to type Shift+%s: %w", c.Args, err)
+			}
+		}
+		return nil
+	}
+
 	err := v.Page.Keyboard.Press(input.ShiftLeft)
 	if err != nil {
 		return fmt.Errorf("failed to press Shift key: %w", err)
@@ -383,6 +444,13 @@ func ExecuteType(c parser.Command, v *VHS) error {
 		}
 	}
 	for _, r := range c.Args {
+		if v.Options.Renderer == RendererGhostty {
+			if err := v.ghostty.TypeText(string(r)); err != nil {
+				return fmt.Errorf("failed to type %c: %w", r, err)
+			}
+			time.Sleep(typingSpeed)
+			continue
+		}
 		k, ok := keymap[r]
 		if ok {
 			err := v.Page.Keyboard.Type(k)
@@ -438,6 +506,12 @@ func ExecutePaste(_ parser.Command, v *VHS) error {
 		return fmt.Errorf("failed to read clipboard: %w", err)
 	}
 	for _, r := range clip {
+		if v.Options.Renderer == RendererGhostty {
+			if err = v.ghostty.TypeText(string(r)); err != nil {
+				return fmt.Errorf("failed to type key %c: %w", r, err)
+			}
+			continue
+		}
 		k, ok := keymap[r]
 		if ok {
 			err = v.Page.Keyboard.Type(k)
@@ -469,7 +543,7 @@ var Settings = map[string]CommandFunc{
 	"Theme":         ExecuteSetTheme,
 	"TypingSpeed":   ExecuteSetTypingSpeed,
 	"Width":         ExecuteSetWidth,
-	"Shell":         ExecuteSetShell,
+	settingShell:    ExecuteSetShell,
 	"LoopOffset":    ExecuteLoopOffset,
 	"MarginFill":    ExecuteSetMarginFill,
 	"Margin":        ExecuteSetMargin,
@@ -479,12 +553,24 @@ var Settings = map[string]CommandFunc{
 	"WaitPattern":   ExecuteSetWaitPattern,
 	"WaitTimeout":   ExecuteSetWaitTimeout,
 	"CursorBlink":   ExecuteSetCursorBlink,
+	settingRenderer: ExecuteSetRenderer,
 }
 
 // ExecuteSet applies the settings on the running vhs specified by the
 // option and argument pass to the command.
 func ExecuteSet(c parser.Command, v *VHS) error {
 	return Settings[c.Options](c, v)
+}
+
+// ExecuteSetRenderer selects the renderer used for this recording.
+func ExecuteSetRenderer(c parser.Command, v *VHS) error {
+	switch Renderer(c.Args) {
+	case RendererXterm, RendererGhostty:
+		v.Options.Renderer = Renderer(c.Args)
+		return nil
+	default:
+		return fmt.Errorf("invalid renderer %q: expected Xterm or Ghostty", c.Args)
+	}
 }
 
 // ExecuteSetFontSize applies the font size on the vhs.
@@ -494,6 +580,9 @@ func ExecuteSetFontSize(c parser.Command, v *VHS) error {
 		return fmt.Errorf("failed to parse font size: %w", err)
 	}
 	v.Options.FontSize = fontSize
+	if v.Options.Renderer == RendererGhostty {
+		return nil
+	}
 	_, err = v.Page.Eval(fmt.Sprintf("() => term.options.fontSize = %d", fontSize))
 	if err != nil {
 		return fmt.Errorf("failed to set font size: %w", err)
@@ -514,6 +603,9 @@ func ExecuteSetFontSize(c parser.Command, v *VHS) error {
 // ExecuteSetFontFamily applies the font family on the vhs.
 func ExecuteSetFontFamily(c parser.Command, v *VHS) error {
 	v.Options.FontFamily = c.Args
+	if v.Options.Renderer == RendererGhostty {
+		return nil
+	}
 	_, err := v.Page.Eval(fmt.Sprintf("() => term.options.fontFamily = '%s'", withSymbolsFallback(c.Args)))
 	if err != nil {
 		return fmt.Errorf("failed to set font family: %w", err)
@@ -569,6 +661,9 @@ func ExecuteSetLetterSpacing(c parser.Command, v *VHS) error {
 	}
 
 	v.Options.LetterSpacing = letterSpacing
+	if v.Options.Renderer == RendererGhostty {
+		return nil
+	}
 	_, err = v.Page.Eval(fmt.Sprintf("() => term.options.letterSpacing = %f", letterSpacing))
 	if err != nil {
 		return fmt.Errorf("failed to set letter spacing: %w", err)
@@ -585,6 +680,9 @@ func ExecuteSetLineHeight(c parser.Command, v *VHS) error {
 	}
 
 	v.Options.LineHeight = lineHeight
+	if v.Options.Renderer == RendererGhostty {
+		return nil
+	}
 	_, err = v.Page.Eval(fmt.Sprintf("() => term.options.lineHeight = %f", lineHeight))
 	if err != nil {
 		return fmt.Errorf("failed to set line height: %w", err)
@@ -601,20 +699,74 @@ func ExecuteSetTheme(c parser.Command, v *VHS) error {
 		return err
 	}
 
-	bts, err := json.Marshal(v.Options.Theme)
-	if err != nil {
-		return fmt.Errorf("failed to marshal theme: %w", err)
-	}
+	if v.Options.Renderer == RendererXterm {
+		bts, err := json.Marshal(v.Options.Theme)
+		if err != nil {
+			return fmt.Errorf("failed to marshal theme: %w", err)
+		}
 
-	_, err = v.Page.Eval(fmt.Sprintf("() => term.options.theme = %s", string(bts)))
-	if err != nil {
-		return fmt.Errorf("failed to set theme: %w", err)
+		_, err = v.Page.Eval(fmt.Sprintf("() => term.options.theme = %s", string(bts)))
+		if err != nil {
+			return fmt.Errorf("failed to set theme: %w", err)
+		}
 	}
 
 	v.Options.Video.Style.BackgroundColor = v.Options.Theme.Background
 	v.Options.Video.Style.WindowBarColor = v.Options.Theme.Background
 
 	return nil
+}
+
+func commandInputKey(name string) (input.Key, bool) {
+	switch name {
+	case keyNameEnter:
+		return input.Enter, true
+	case keyNameSpace:
+		return input.Space, true
+	case keyNameBackspace:
+		return input.Backspace, true
+	case "Delete":
+		return input.Delete, true
+	case "Insert":
+		return input.Insert, true
+	case "Tab":
+		return input.Tab, true
+	case "Escape":
+		return input.Escape, true
+	case "Left":
+		return input.ArrowLeft, true
+	case "Right":
+		return input.ArrowRight, true
+	case "Up":
+		return input.ArrowUp, true
+	case "Down":
+		return input.ArrowDown, true
+	case "PageUp":
+		return input.PageUp, true
+	case "PageDown":
+		return input.PageDown, true
+	}
+	runes := []rune(name)
+	if len(runes) != 1 {
+		return 0, false
+	}
+	key, ok := keymap[runes[0]]
+	return key, ok
+}
+
+func commandInputKeys(value string) ([]input.Key, error) {
+	if key, ok := commandInputKey(value); ok {
+		return []input.Key{key}, nil
+	}
+	keys := make([]input.Key, 0, len(value))
+	for _, r := range value {
+		key, ok := keymap[r]
+		if !ok {
+			return nil, fmt.Errorf("unknown key %q", string(r))
+		}
+		keys = append(keys, key)
+	}
+	return keys, nil
 }
 
 // ExecuteSetTypingSpeed applies the default typing speed on the vhs.
