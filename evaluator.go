@@ -30,7 +30,7 @@ func Evaluate(ctx context.Context, tape string, out io.Writer, opts ...Evaluator
 
 	v := New()
 	for _, cmd := range cmds {
-		if cmd.Type == token.SET && cmd.Options == "Shell" || cmd.Type == token.ENV {
+		if cmd.Type == token.SET && (cmd.Options == settingShell || cmd.Options == settingRenderer) || cmd.Type == token.ENV {
 			err := Execute(cmd, &v)
 			if err != nil {
 				return []error{err}
@@ -47,16 +47,18 @@ func Evaluate(ctx context.Context, tape string, out io.Writer, opts ...Evaluator
 	// Let's wait until we can access the window.term variable.
 	//
 	// This is necessary because some SET commands modify the terminal.
-	err := v.Page.Wait(rod.Eval("() => window.term != undefined"))
-	if err != nil {
-		return []error{err}
+	if v.Options.Renderer == RendererXterm {
+		err := v.Page.Wait(rod.Eval("() => window.term != undefined"))
+		if err != nil {
+			return []error{err}
+		}
 	}
 
 	var offset int
 	for i, cmd := range cmds {
 		if cmd.Type == token.SET || cmd.Type == token.OUTPUT || cmd.Type == token.REQUIRE {
 			_, _ = fmt.Fprintln(out, Highlight(cmd, false))
-			if cmd.Options != "Shell" {
+			if cmd.Options != settingShell && cmd.Options != settingRenderer {
 				err := Execute(cmd, &v)
 				if err != nil {
 					return []error{err}
@@ -92,6 +94,9 @@ func Evaluate(ctx context.Context, tape string, out io.Writer, opts ...Evaluator
 
 	// Setup the terminal session so we can start executing commands.
 	v.Setup()
+	if len(v.Errors) > 0 {
+		return v.Errors
+	}
 
 	// If the first command (after Settings and Outputs) is a Hide command, we can
 	// begin executing the commands before we start recording to avoid capturing

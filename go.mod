@@ -1,6 +1,6 @@
 module github.com/charmbracelet/vhs
 
-go 1.25.8
+go 1.26.0
 
 require (
 	github.com/agnivade/levenshtein v1.2.1
@@ -13,6 +13,8 @@ require (
 	github.com/charmbracelet/wish v1.4.7
 	github.com/creack/pty v1.1.24
 	github.com/go-rod/rod v0.116.2
+	github.com/go-text/render v0.2.1
+	github.com/go-text/typesetting v0.3.4
 	github.com/hashicorp/go-version v1.9.0
 	github.com/mattn/go-isatty v0.0.20
 	github.com/mattn/go-runewidth v0.0.22
@@ -21,7 +23,9 @@ require (
 	github.com/muesli/roff v0.1.0
 	github.com/muesli/termenv v0.16.0
 	github.com/spf13/cobra v1.10.2
+	go.mitchellh.com/libghostty v0.0.0-20260527181217-e9e1010f80b1
 	golang.org/x/crypto v0.49.0
+	golang.org/x/image v0.23.0
 	golang.org/x/term v0.41.0
 )
 
@@ -58,6 +62,8 @@ require (
 	github.com/muesli/reflow v0.3.0 // indirect
 	github.com/rivo/uniseg v0.4.7 // indirect
 	github.com/spf13/pflag v1.0.9 // indirect
+	github.com/srwiley/oksvg v0.0.0-20221011165216-be6e8873101c // indirect
+	github.com/srwiley/rasterx v0.0.0-20220730225603-2ab79fcdd4ef // indirect
 	github.com/xo/terminfo v0.0.0-20220910002029-abceb7e1c41e // indirect
 	github.com/ysmood/fetchup v0.2.3 // indirect
 	github.com/ysmood/goob v0.4.0 // indirect

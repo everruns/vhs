@@ -13,6 +13,7 @@ Output examples/out.gif
 Set FontSize 42
 Set Padding 5
 Set CursorBlink false
+Set Renderer Ghostty
 Type "echo 'Hello, world!'"
 Enter
 Type@.1 "echo 'Hello, world!'"
@@ -51,6 +52,9 @@ Wait+Screen@1m /foo\\\/bar/`
 		{token.SET, "Set"},
 		{token.CURSOR_BLINK, "CursorBlink"},
 		{token.BOOLEAN, "false"},
+		{token.SET, "Set"},
+		{token.RENDERER, "Renderer"},
+		{token.STRING, "Ghostty"},
 		{token.TYPE, "Type"},
 		{token.STRING, "echo 'Hello, world!'"},
 		{token.ENTER, "Enter"},

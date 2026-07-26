@@ -66,6 +66,13 @@ func (v *VHS) SaveOutput() error {
 
 // Buffer returns the current buffer.
 func (v *VHS) Buffer() ([]string, error) {
+	if v.Options.Renderer == RendererGhostty {
+		lines, err := v.ghostty.Buffer()
+		if err != nil {
+			return nil, fmt.Errorf("read Ghostty buffer: %w", err)
+		}
+		return lines, nil
+	}
 	// Get the current buffer.
 	buf, err := v.Page.Eval("() => Array(term.rows).fill(0).map((e, i) => term.buffer.active.getLine(i).translateToString().trimEnd())")
 	if err != nil {
@@ -83,6 +90,13 @@ func (v *VHS) Buffer() ([]string, error) {
 
 // CurrentLine returns the current line from the buffer.
 func (v *VHS) CurrentLine() (string, error) {
+	if v.Options.Renderer == RendererGhostty {
+		line, err := v.ghostty.CurrentLine()
+		if err != nil {
+			return "", fmt.Errorf("read Ghostty current line: %w", err)
+		}
+		return line, nil
+	}
 	buf, err := v.Page.Eval("() => term.buffer.active.getLine(term.buffer.active.cursorY+term.buffer.active.viewportY).translateToString().trimEnd()")
 	if err != nil {
 		return "", fmt.Errorf("read current line from buffer: %w", err)

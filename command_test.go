@@ -55,6 +55,19 @@ func TestExecuteSetTheme(t *testing.T) {
 	})
 }
 
+func TestExecuteSetRenderer(t *testing.T) {
+	v := New()
+
+	err := ExecuteSetRenderer(parser.Command{Args: "Ghostty"}, &v)
+	requireNoErr(t, err)
+	if v.Options.Renderer != RendererGhostty {
+		t.Fatalf("expected Ghostty renderer, got %q", v.Options.Renderer)
+	}
+
+	err = ExecuteSetRenderer(parser.Command{Args: "unknown"}, &v)
+	requireEqualErr(t, err, `invalid renderer "unknown": expected Xterm or Ghostty`)
+}
+
 func requireErr(tb testing.TB, err error) {
 	tb.Helper()
 	if err == nil {

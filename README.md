@@ -283,6 +283,36 @@ Set the shell with the `Set Shell <shell>` command
 Set Shell fish
 ```
 
+#### Set Renderer
+
+Select the terminal renderer with `Set Renderer <renderer>`. `Xterm` is the
+default and preserves the existing ttyd and Chromium rendering path.
+
+```elixir
+Set Renderer Ghostty
+```
+
+The experimental macOS and Linux `Ghostty` renderer runs the shell in a direct
+PTY, uses `libghostty-vt` for terminal emulation, and renders shaped text into
+VHS frames on the CPU. It is opt-in: normal builds and release artifacts keep
+using xterm.js.
+
+Building it requires Go 1.26, Git, pkg-config, and Zig 0.15.2. The helper script
+fetches the exact Ghostty revision used by the Go bindings and builds a cached
+static library:
+
+```bash
+export PKG_CONFIG_PATH="$(scripts/build-libghostty-vt.sh)"
+go build -tags ghostty .
+```
+
+To use an existing compatible `libghostty-vt` build instead, point
+`PKG_CONFIG_PATH` at the directory containing `libghostty-vt-static.pc` before
+running the tagged Go build.
+
+Without that build tag, tapes that select `Ghostty` return an explanatory
+error; tapes using the default renderer are unaffected.
+
 #### Set Font Size
 
 Set the font size with the `Set FontSize <number>` command.
